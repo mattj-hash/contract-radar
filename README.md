@@ -1,36 +1,94 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Contract Radar
 
-## Getting Started
+Production-quality MVP for finding NYC food-service subcontract opportunities before contract expiration.
 
-First, run the development server:
+Contract Radar uses only the Checkbook NYC API for imported contract, vendor, and subcontract data. It does not call Google, LinkedIn, HubSpot, PASSPort, City Record, email services, scraping targets, or LLM APIs.
+
+## Stack
+
+- Next.js App Router
+- TypeScript
+- Tailwind CSS
+- Supabase Postgres
+- Supabase Auth
+- Zod validation
+- Vitest
+- Deterministic TypeScript agents, no external AI API
+
+## Environment
+
+Create `.env.local`:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+NEXT_PUBLIC_SUPABASE_URL=your_supabase_project_url
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
+SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
+CHECKBOOK_API_URL=https://www.checkbooknyc.com/api
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`SUPABASE_SERVICE_ROLE_KEY` is used only by server actions/agents after a Supabase-authenticated user is verified. Do not expose it to the browser.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Supabase Setup
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Install the Supabase CLI, then run:
 
-## Learn More
+```bash
+supabase start
+supabase db reset
+```
 
-To learn more about Next.js, take a look at the following resources:
+The reset applies:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- `supabase/migrations/202605170001_initial_schema.sql`
+- `supabase/seed.sql`
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+The schema enables RLS on all tables. MVP policies allow authenticated users to read/write all app tables.
 
-## Deploy on Vercel
+## Vercel Supabase Env
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+After `.env.local` contains the three Supabase keys, push them to the linked Vercel project without printing secret values:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm run vercel:push-supabase-env
+vercel --prod --yes
+```
+
+The deployed app runs in read-only Checkbook snapshot mode until those variables are present in Vercel.
+
+## Run
+
+```bash
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`, create/sign in with a Supabase user, then go to `/imports`.
+
+## Tests
+
+```bash
+npm test
+npm run lint
+npm run build
+```
+
+Coverage includes XML request building, XML parsing, scoring/classification rules, and no-contact hallucination behavior.
+
+## Importing Checkbook Data
+
+Use `/imports` to run a Checkbook contract import. Supported filters include status, category, fiscal years, max records, agency code, and end-date range.
+
+After import, the app:
+
+1. Upserts vendors, contracts, and visible subcontracts.
+2. Deduplicates imported records by `source_hash`.
+3. Runs deterministic scoring.
+4. Creates or updates opportunity records.
+
+## Limitations
+
+- Checkbook NYC does not reliably provide individual decision-maker names or emails.
+- Outreach uses `[Name]` unless the user adds a verified manual contact.
+- Proposal packets never fabricate resident counts, site addresses, menus, or pricing.
+- DOCX export is not included in the MVP; Markdown export is supported.
+- No external data source is used besides `https://www.checkbooknyc.com/api`.
