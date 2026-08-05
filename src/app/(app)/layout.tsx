@@ -19,7 +19,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="min-h-screen bg-background">
       <Navigation email={email} />
-      <main className="mx-auto w-full max-w-7xl px-4 py-6 md:py-8">{children}</main>
+      <main className="mx-auto w-full max-w-[1440px] px-4 py-6 md:px-6 md:py-8">{children}</main>
     </div>
   );
 }

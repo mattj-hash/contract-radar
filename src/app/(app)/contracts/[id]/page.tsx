@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { generateOutreachAction, generateProposalAction } from "@/app/actions";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 import { getContractDetail } from "@/lib/data/queries";
@@ -107,14 +106,14 @@ export default async function ContractDetailPage({ params }: ContractDetailProps
         ) : (
           <div className="space-y-3">
             {detail.opportunities.map((opportunity) => (
-              <Link key={opportunity.id} href={`/opportunities/${opportunity.id}`} className="block rounded-md border border-border p-4 hover:bg-zinc-50">
+              <div key={opportunity.id} className="rounded-md border border-border p-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{opportunity.opportunity_type}</span>
                   <Badge tone={opportunity.priority === "high" ? "danger" : "neutral"}>{opportunity.fit_score}</Badge>
                   <Badge tone="accent">{opportunity.status.replaceAll("_", " ")}</Badge>
                 </div>
                 <p className="mt-2 text-sm text-muted">{opportunity.recommended_action}</p>
-              </Link>
+              </div>
             ))}
           </div>
         )}

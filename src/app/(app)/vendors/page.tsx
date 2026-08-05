@@ -18,8 +18,8 @@ export default async function VendorsPage({ searchParams }: VendorsPageProps) {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Vendors"
-        description="Prime contractors and visible subvendors normalized from Checkbook NYC records. Manual contacts are entered by the user only."
+        title="Prime map"
+        description="Prime contractors and visible subvendors normalized from Checkbook NYC history. Manual contacts are entered by the user only."
       />
       <Card>
         <form className="flex flex-col gap-3 sm:flex-row sm:items-end">

@@ -1,69 +1,79 @@
 # Contract Radar
 
-Contract Radar is a Next.js and Supabase MVP for identifying NYC food-service subcontract opportunities before prime contracts expire. It imports Checkbook NYC contracts, normalizes prime vendors and visible subvendors, applies deterministic food/shelter scoring, and prepares human-reviewed outreach and proposal packets.
+Contract Radar is an acquisition workspace for finding and qualifying New York City food-contract opportunities. It combines current official solicitations, released human-services procurements, recent awards, named prime operators, forward procurement plans, and Checkbook contract history. Every record is scored by deterministic TypeScript rules and separated into a practical pursuit lane.
 
-## Source Guarantee
+## What the app answers
 
-The Checkbook NYC API at `https://www.checkbooknyc.com/api` is the application's only external imported data source. Contract Radar does not enrich records from other services, send email, scrape websites, or call an external LLM. Local templates and user-entered manual contacts are the only non-Checkbook inputs.
+- What direct food, meal, grocery, catering, or concession opportunity is open now?
+- What is due soon, and what should the operator do next?
+- Which shelter and residential procurements may create a prime-partner path?
+- Which recent awards name a potential prime or incumbent relationship target?
+- What food procurement is forecast before a solicitation is released?
+- Which statements are published evidence, and which are assumptions that still need validation?
 
-Individual decision-maker names and email addresses are not inferred. When no verified manual contact exists, the app shows a recommended target role and packet drafts retain `[Name]`.
+The primary lanes are `Bid now`, `Prime partner path`, `Capture ahead`, `Market watch`, and `Adjacent scope`.
+
+## Official source boundary
+
+Imported procurement facts come only from official New York City sources:
+
+1. [NYC City Record Open Data](https://data.cityofnewyork.us/d/dg92-zbpx) for notices and awards.
+2. [NYC Current Solicitations](https://data.cityofnewyork.us/d/3khw-qi8f) for open response deadlines.
+3. [PASSPort Public Procurement Navigator](https://passport.cityofnewyork.us/page.aspx/en/rfp/request_browse_public) for verified released RFx records.
+4. [MOCS Local Law 63 procurement plans](https://www.nyc.gov/site/mocs/resources/standard-prof-services-ll63.page) for official future and renewal forecasts.
+5. [Checkbook NYC API](https://www.checkbooknyc.com/api) for historical contracts, prime vendors, visible subvendors, and expiration research.
+
+The application does not call Google, LinkedIn, Apollo, HubSpot, email services, scraping services, or external AI APIs. It does not send email. Individual contacts appear only when published in an official notice or entered manually by a user. Drafts use `[Name]` when no verified person is known.
 
 ## Stack
 
-- Next.js App Router and TypeScript
+- Next.js 16 App Router and TypeScript
 - Tailwind CSS
 - Supabase Postgres and Auth
 - Zod validation
 - Vitest
-- Deterministic TypeScript services; no external AI API
+- Deterministic scoring and packet generation; no LLM required
 
 ## Environment
 
-Create `.env.local` from `.env.example`:
+Copy `.env.example` to `.env.local`:
 
 ```bash
-NEXT_PUBLIC_SUPABASE_URL=your_supabase_project_url
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
-SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
 CHECKBOOK_API_URL=https://www.checkbooknyc.com/api
-CHECKBOOK_END_DATE_FROM=
-CHECKBOOK_END_DATE_TO=
-CHECKBOOK_REQUEST_DELAY_MS=2500
+NYC_OPEN_DATA_APP_TOKEN=
 ```
 
-`SUPABASE_SERVICE_ROLE_KEY` is server-only. Server Actions verify a Supabase user before invoking service-role mutations.
+The NYC Open Data token is optional. `SUPABASE_SERVICE_ROLE_KEY` is server-only and must never be exposed to client code.
 
-## Supabase Setup
+Without Supabase, the radar remains usable from live official feeds with a compressed verified fallback. Pursuit decisions and manually entered contact notes are stored in the current browser. With Supabase configured, apply the procurement-radar migration before replacing browser-local state with shared persistence.
 
-Install the Supabase CLI, then run:
-
-```bash
-supabase start
-supabase db reset
-```
-
-The reset applies `supabase/migrations/202605170001_initial_schema.sql` and `supabase/seed.sql`. Row-level security is enabled on every app table; the MVP policies allow authenticated users to read and write.
-
-For a hosted project, apply the migration and seed through your normal Supabase workflow, configure the three Supabase variables in Vercel, and create the intended users in Supabase Auth. The repository includes `npm run vercel:push-supabase-env` for an already-linked Vercel project.
-
-## Run Locally
+## Run locally
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. With Supabase configured, sign in and use `/imports`. Without Supabase, the app intentionally runs as a read-only Checkbook snapshot: browsing, copy, and Markdown downloads work, while imports and all mutations are disabled.
+Open `http://localhost:3000/dashboard`.
 
-## Checkbook Imports
+## Refresh official procurement data
 
-The `/imports` form accepts status, category, selected fiscal years, a shared maximum row count, agency code, and end-date range. Fiscal-year choices are generated from NYC's July 1 rollover, so the active year remains available. One action fetches at most 1,000 total rows across the selected years. Every contract touched by a successful import is passed directly to deterministic scoring. Import jobs and agent runs record failures and partial progress.
+The deployed application requests current City Record data and caches it for 30 minutes per running instance. If the live request fails, it loads `data/procurement-radar.json.gz`.
 
-The Checkbook request asks for the documented `year` and `sub_contract_registration_date` columns. If the endpoint explicitly rejects either legacy-sensitive column, the client records and uses a narrowly scoped compatibility retry rather than silently omitting them.
+Refresh the verified fallback before a release:
 
-## Offline Snapshot
+```bash
+npm run radar:refresh
+```
 
-The bundled snapshot is Checkbook-derived and read-only in the application. A trusted local script can perform explicit multi-page Checkbook searches:
+The script fetches the official City Record views, runs deterministic qualification, combines the verified PASSPort and MOCS records, and writes both a readable local JSON file and the committed compressed artifact. Set `RADAR_AS_OF=YYYY-MM-DD` only for reproducible historical testing.
+
+## Checkbook history
+
+The original Checkbook ingestion and normalization pipeline remains available for incumbent and expiration research:
 
 ```bash
 CHECKBOOK_PURPOSE_TERMS="food,meal,catering,nutrition,shelter" npm run snapshot:checkbook
@@ -71,21 +81,53 @@ npm run snapshot:rescore
 npm run snapshot:package
 ```
 
-`CHECKBOOK_MAX_RECORDS` is capped at 1,000 per API page. `CHECKBOOK_MAX_PAGES_PER_QUERY` controls the offline page cap; capped queries are marked with a warning instead of appearing complete. Optional `CHECKBOOK_END_DATE_FROM` and `CHECKBOOK_END_DATE_TO` values must use `YYYY-MM-DD`; either or both can bound every offline query, and the range is retained in snapshot provenance. `CHECKBOOK_REQUEST_DELAY_MS` defaults to 2,500 milliseconds between offline requests to respect Checkbook's traffic controls. Snapshot scripts write a local readable JSON file and a deterministic gzip artifact. The gzip artifact is committed and explicitly included in Next.js server traces; runtime loading prefers gzip and falls back to local JSON when present.
+Checkbook pages are capped at 1,000 records and are deliberately delayed between requests. The scripts preserve raw rows, normalize vendors conservatively, deduplicate by source hash, and record provenance.
 
-## Workflow Monitor
+## Supabase setup
 
-`/workflow` reports only real stages and data:
+For local Supabase:
 
-1. Checkbook import
-2. Vendor, contract, and subcontract normalization
-3. Deterministic opportunity scoring
-4. Manual contact research
-5. Outreach draft generation
-6. Proposal skeleton generation
-7. Human review, copy, and Markdown export
+```bash
+supabase start
+supabase db reset
+```
 
-Statuses come from `import_jobs`, `agent_runs`, normalized records, manual contacts, and packet tables. There are no background source agents or delivery agents represented in the UI.
+The migrations create the original contract/vendor tables plus:
+
+- `procurement_notices` for normalized official solicitations, awards, PASSPort releases, and MOCS forecasts
+- `pursuits` for human decisions, owners, next steps, and notes
+- `pursuit_contacts` for manually verified people
+
+Row-level security is enabled. Authenticated users can read and write all MVP tables; anonymous users have no table grants.
+
+To load the existing Checkbook snapshot into an empty hosted Supabase project:
+
+```bash
+npm run snapshot:load-supabase
+```
+
+Do not run the demo seed in the same production project unless the five mock records are wanted.
+
+## Deterministic qualification
+
+The rules use word-boundary phrase matching to avoid false positives such as `meal` inside `email` or `produce` inside `produced`. Direct operating food scopes score above contextual shelter signals. Cafeteria construction and kitchen equipment stay in the adjacent lane. A shelter or housing award can become a prime-partner target, but the app explicitly states that food subcontracting has not been proven.
+
+Every opportunity stores:
+
+- matched food, context, and adjacent keywords
+- published facts such as deadline, amount, awardee, and official contact
+- explicit inferences that require validation
+- recommended action and recommended target role
+- confidence, priority, and a 0-100 rules-based score
+
+## Outreach and proposals
+
+Opportunity pages export two Markdown packets:
+
+- An outreach draft with a short email, longer email, call script, evidence summary, and approval checklist
+- A proposal readiness skeleton with scope, menu, quality, reporting, safety, insurance, pricing, and attachment placeholders
+
+Neither packet invents resident counts, site addresses, volumes, menus, pricing, or contacts. External use always requires human review.
 
 ## Verification
 
@@ -95,13 +137,13 @@ npm run lint
 npm run build
 ```
 
-Tests cover XML request/response behavior, required response columns, chunked ingestion payloads, scoring and classification, all-page scoring iteration, Ignore cleanup decisions, fresh expiration timing, NYC fiscal-year rollover, snapshot gzip parsing, complete vendor aggregates, no-contact placeholders, the Checkbook-only runtime boundary, truthful workflow state, and read-only capabilities.
+Tests cover the Checkbook XML client, City Record query and normalization behavior, scoring and lane classification, false-positive boundaries, no-contact behavior, source restrictions, snapshot artifacts, ingestion, vendor aggregates, and packet generation.
 
-## Known Limitations
+## Known limitations
 
-- Checkbook does not reliably provide individual decision-makers or email addresses.
-- A user must manually verify and enter contacts.
-- The app does not claim rebid activity; expiration is an early relationship signal only.
-- Proposal packets use placeholders for scope, resident/site counts, menus, service levels, and pricing.
+- PASSPort Public does not expose a stable equivalent of the City Record API; verified released records are packaged with the release and must be refreshed periodically.
+- MOCS procurement plans are forecasts. Scope and timing can change before release.
+- City Record contact details may identify the notice contact, not the ultimate food-service decision maker.
+- Partner-path records are acquisition hypotheses, not proof that food is subcontracted.
+- Browser-local pursuit state is not shared between users until the Supabase persistence layer is connected.
 - Markdown export is included; DOCX export is not.
-- Vercel imports are intentionally bounded and synchronous. Large historical refreshes belong in the trusted offline snapshot script.

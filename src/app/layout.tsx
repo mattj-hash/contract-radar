@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Contract Radar",
-  description: "NYC Checkbook opportunity radar for food-service subcontract capture.",
+  description: "Official NYC food-contract pursuits, prime-partner paths, awards, and procurement forecasts.",
 };
 
 export default function RootLayout({

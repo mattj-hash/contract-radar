@@ -15,8 +15,8 @@ export default async function ContractsPage({ searchParams }: ContractsPageProps
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Contracts"
-        description="Search normalized Checkbook NYC contract records, prime contractors, visible subvendors, and attached opportunity scores."
+        title="Contract history"
+        description="Search normalized Checkbook NYC contracts, prime contractors, visible subvendors, expiration dates, and historical opportunity scores."
       />
       <Card>
         <form className="grid gap-4 md:grid-cols-4">

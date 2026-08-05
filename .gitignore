@@ -18,6 +18,7 @@
 
 # generated readable snapshot; the deterministic gzip artifact is committed
 /data/checkbook-snapshot.json
+/data/procurement-radar.json
 
 # next.js
 /.next/

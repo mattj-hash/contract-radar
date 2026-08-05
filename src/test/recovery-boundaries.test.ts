@@ -41,7 +41,7 @@ describe("recovery boundaries", () => {
     expect(proposalPacketStatusSchema.safeParse("emailed").success).toBe(false);
   });
 
-  it("keeps executable network access confined to the Checkbook client", async () => {
+  it("keeps executable network access confined to official NYC procurement clients", async () => {
     const root = process.cwd();
     const files = await executableFiles([
       join(root, "src", "app"),
@@ -52,10 +52,13 @@ describe("recovery boundaries", () => {
     const networkFiles: string[] = [];
     const prohibitedRuntimeTokens = [
       "api.resend.com",
-      "data.cityofnewyork.us",
       "sam.gov",
       "grants.gov",
       "njstart.gov",
+      "linkedin.com",
+      "googleapis.com",
+      "api.apollo.io",
+      "api.hubapi.com",
       "RESEND_API_KEY",
       "CONTRACT_RADAR_INBOX_TO",
     ];
@@ -70,7 +73,7 @@ describe("recovery boundaries", () => {
       }
     }
 
-    expect(networkFiles).toEqual(["src/lib/checkbook/client.ts"]);
+    expect(networkFiles).toEqual(["src/lib/checkbook/client.ts", "src/lib/radar/city-record.ts"]);
   });
 });
 

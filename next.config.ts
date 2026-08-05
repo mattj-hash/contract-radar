@@ -6,7 +6,7 @@ const projectRoot = dirname(fileURLToPath(import.meta.url));
 
 const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
-    "/*": ["./data/checkbook-snapshot.json.gz"],
+    "/*": ["./data/checkbook-snapshot.json.gz", "./data/procurement-radar.json.gz"],
   },
   turbopack: {
     root: projectRoot,
