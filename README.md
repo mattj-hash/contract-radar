@@ -46,6 +46,14 @@ The reset applies `supabase/migrations/202605170001_initial_schema.sql` and `sup
 
 For a hosted project, apply the migration and seed through your normal Supabase workflow, configure the three Supabase variables in Vercel, and create the intended users in Supabase Auth. The repository includes `npm run vercel:push-supabase-env` for an already-linked Vercel project.
 
+To load the bundled Checkbook snapshot into an empty hosted project instead of demo seed rows, provide the project URL and server-only service key, then run:
+
+```bash
+npm run snapshot:load-supabase
+```
+
+The loader upserts dependency-ordered chunks and verifies final vendor, contract, subcontract, opportunity, outreach, and proposal counts. Do not run `supabase/seed.sql` in the same production project unless you also want the five mock demo records.
+
 ## Run Locally
 
 ```bash

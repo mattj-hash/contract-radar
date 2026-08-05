@@ -11,6 +11,7 @@
     "snapshot:checkbook": "tsx scripts/import-checkbook-snapshot.ts",
     "snapshot:package": "tsx scripts/package-checkbook-snapshot.ts",
     "snapshot:rescore": "tsx scripts/rescore-checkbook-snapshot.ts",
+    "snapshot:load-supabase": "tsx scripts/load-snapshot-to-supabase.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

@@ -3,6 +3,7 @@ create extension if not exists pgcrypto;
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.updated_at = now();
@@ -254,3 +255,30 @@ create policy "Authenticated users can read agent_runs" on public.agent_runs for
 create policy "Authenticated users can write agent_runs" on public.agent_runs for all to authenticated using (true) with check (true);
 create policy "Authenticated users can read settings" on public.settings for select to authenticated using (true);
 create policy "Authenticated users can write settings" on public.settings for all to authenticated using (true) with check (true);
+
+revoke all on table
+  public.import_jobs,
+  public.vendors,
+  public.contracts,
+  public.subcontracts,
+  public.opportunities,
+  public.manual_contacts,
+  public.outreach_packets,
+  public.proposal_packets,
+  public.agent_runs,
+  public.settings
+from anon;
+
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table
+  public.import_jobs,
+  public.vendors,
+  public.contracts,
+  public.subcontracts,
+  public.opportunities,
+  public.manual_contacts,
+  public.outreach_packets,
+  public.proposal_packets,
+  public.agent_runs,
+  public.settings
+to authenticated;
