@@ -46,6 +46,25 @@ export const shelterKeywords = [
   "stabilization bed",
 ] as const;
 
+// This narrow negative signal prevents obvious construction and repair rows from
+// being promoted solely because they mention a shelter or target agency.
+export const infrastructureKeywords = [
+  "architecture",
+  "architect",
+  "boiler",
+  "construction",
+  "electrical",
+  "elevator",
+  "engineering",
+  "heating",
+  "hvac",
+  "maintenance",
+  "plumbing",
+  "renovation",
+  "repair",
+  "roof",
+] as const;
+
 export const targetAgencies = [
   "DEPARTMENT OF HOMELESS SERVICES",
   "DEPARTMENT OF SOCIAL SERVICES",
@@ -83,10 +102,12 @@ export type Priority = "high" | "medium" | "low";
 export type ScoreEvidence = {
   matchedFoodKeywords: string[];
   matchedShelterKeywords: string[];
+  matchedInfrastructureKeywords: string[];
   agencySignal: boolean;
   subvendorSignal: boolean;
   endDateSignal: boolean;
   amountSignal: boolean;
+  infrastructureSignal: boolean;
   directEvidence: string[];
   inferences: string[];
 };
@@ -141,10 +162,13 @@ export function scoreContract(contract: ScorableContract, today = new Date()): S
   const matchedSubFoodKeywords = findKeywords(subPurposeText, foodKeywords);
   const matchedFoodKeywords = uniqueStrings([...matchedPrimeFoodKeywords, ...matchedSubFoodKeywords]);
   const matchedShelterKeywords = findKeywords(primePurpose, shelterKeywords);
+  const matchedInfrastructureKeywords = findKeywords(classificationText, infrastructureKeywords);
   const directFoodSignal = matchedPrimeFoodKeywords.length > 0;
   const foodSubvendorSignal = matchedSubFoodKeywords.length > 0;
   const shelterSignal = matchedShelterKeywords.length > 0;
-  const agencyName = (contract.contracting_agency ?? "").toUpperCase();
+  const infrastructureSignal =
+    matchedInfrastructureKeywords.length > 0 && !directFoodSignal && !foodSubvendorSignal;
+  const agencyName = (contract.contracting_agency ?? "").trim().toUpperCase();
   const agencySignal = targetAgencies.some((agency) => agency === agencyName);
   const amountSignal = (contract.current_amount ?? 0) >= 1_000_000;
   const daysUntilEnd = calculateDaysUntilEnd(contract.end_date, today);
@@ -168,10 +192,10 @@ export function scoreContract(contract: ScorableContract, today = new Date()): S
 
   if (agencySignal) {
     score += 15;
-    directEvidence.push("Contracting agency is a target human services, housing, health, aging, emergency, or corrections agency.");
+    directEvidence.push("Contracting agency is a target human-services agency.");
   }
 
-  if (daysUntilEnd != null && daysUntilEnd >= 0 && daysUntilEnd <= 548) {
+  if (endDateSignal) {
     score += 15;
     directEvidence.push("Contract end date is within 18 months.");
   }
@@ -198,19 +222,29 @@ export function scoreContract(contract: ScorableContract, today = new Date()): S
 
   if (shelterSignal && !foodSubvendorSignal) {
     score += 10;
-    inferences.push("Shelter or residential scope has no visible food subvendor, so food may be self-operated or hidden from Checkbook.");
+    inferences.push(
+      "Shelter or residential scope has no visible food subvendor, so food may be self-operated or hidden from Checkbook.",
+    );
   }
 
   if (cycleSignal) {
     score += 5;
-    directEvidence.push("Award method, category, type, or purpose suggests an emergency, RFP, renewal, amendment, or requirements cycle.");
+    directEvidence.push(
+      "Award method, category, type, or purpose suggests an emergency, RFP, renewal, amendment, or requirements cycle.",
+    );
   }
 
-  const fitScore = Math.min(score, 100);
+  if (infrastructureSignal) {
+    score -= 35;
+    inferences.push("Construction, engineering, maintenance, or repair language weakens food-service fit.");
+  }
+
+  const fitScore = Math.max(0, Math.min(score, 100));
   const opportunityType = classifyOpportunityType({
     directFoodSignal,
     foodSubvendorSignal,
     shelterSignal,
+    infrastructureSignal,
     includesSubvendors: contract.includes_subvendors,
     amountSignal,
     fitScore,
@@ -220,6 +254,7 @@ export function scoreContract(contract: ScorableContract, today = new Date()): S
     directFoodSignal,
     foodSubvendorSignal,
     shelterSignal,
+    infrastructureSignal,
     includesSubvendors: contract.includes_subvendors,
     amountSignal,
     daysUntilEnd,
@@ -236,10 +271,12 @@ export function scoreContract(contract: ScorableContract, today = new Date()): S
     evidence: {
       matchedFoodKeywords,
       matchedShelterKeywords,
+      matchedInfrastructureKeywords,
       agencySignal,
       subvendorSignal: contract.includes_subvendors || contract.subcontracts.length > 0,
       endDateSignal,
       amountSignal,
+      infrastructureSignal,
       directEvidence,
       inferences,
     },
@@ -247,6 +284,20 @@ export function scoreContract(contract: ScorableContract, today = new Date()): S
     recommendedTargetRole: recommendedTargetRole(opportunityType),
     priority,
   };
+}
+
+export function calculateDaysUntilEnd(endDate: string | null, today = new Date()) {
+  if (!endDate) {
+    return null;
+  }
+
+  const end = new Date(`${endDate}T00:00:00Z`);
+  if (Number.isNaN(end.getTime())) {
+    return null;
+  }
+
+  const baseline = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+  return Math.ceil((end.getTime() - baseline.getTime()) / 86_400_000);
 }
 
 export function classifyExpirationStage(daysUntilEnd: number | null): ExpirationStage {
@@ -262,7 +313,7 @@ export function classifyExpirationStage(daysUntilEnd: number | null): Expiration
     return "watch";
   }
 
-  if (daysUntilEnd >= 0 && daysUntilEnd <= 90) {
+  if (daysUntilEnd <= 90) {
     return "urgent";
   }
 
@@ -285,15 +336,32 @@ export function classifyExpirationStage(daysUntilEnd: number | null): Expiration
   return "watch";
 }
 
+export function classifyPriority(score: number, stage: ExpirationStage): Priority {
+  if (score >= 80 || ((stage === "urgent" || stage === "capture") && score >= 60)) {
+    return "high";
+  }
+
+  if (score >= 50) {
+    return "medium";
+  }
+
+  return "low";
+}
+
 function classifyOpportunityType(input: {
   directFoodSignal: boolean;
   foodSubvendorSignal: boolean;
   shelterSignal: boolean;
+  infrastructureSignal: boolean;
   includesSubvendors: boolean;
   amountSignal: boolean;
   fitScore: number;
   daysUntilEnd: number | null;
 }): OpportunityType {
+  if (input.infrastructureSignal) {
+    return "Ignore";
+  }
+
   if (input.fitScore < 40) {
     return "Ignore";
   }
@@ -302,7 +370,12 @@ function classifyOpportunityType(input: {
     return "Direct Food Contract";
   }
 
-  if (input.foodSubvendorSignal && input.daysUntilEnd != null && input.daysUntilEnd >= 0 && input.daysUntilEnd <= 365) {
+  if (
+    input.foodSubvendorSignal &&
+    input.daysUntilEnd != null &&
+    input.daysUntilEnd >= 0 &&
+    input.daysUntilEnd <= 365
+  ) {
     return "Incumbent Replacement Watch";
   }
 
@@ -314,7 +387,12 @@ function classifyOpportunityType(input: {
     return "Likely Food Subcontract";
   }
 
-  if (input.shelterSignal && input.daysUntilEnd != null && input.daysUntilEnd >= 0 && input.daysUntilEnd <= 548) {
+  if (
+    input.shelterSignal &&
+    input.daysUntilEnd != null &&
+    input.daysUntilEnd >= 0 &&
+    input.daysUntilEnd <= 548
+  ) {
     return "Prime Relationship Target";
   }
 
@@ -325,11 +403,16 @@ function classifyFoodProbability(input: {
   directFoodSignal: boolean;
   foodSubvendorSignal: boolean;
   shelterSignal: boolean;
+  infrastructureSignal: boolean;
   includesSubvendors: boolean;
   amountSignal: boolean;
   daysUntilEnd: number | null;
   fitScore: number;
 }) {
+  if (input.infrastructureSignal) {
+    return 10;
+  }
+
   if (input.directFoodSignal || input.foodSubvendorSignal) {
     return Math.max(80, Math.min(95, input.fitScore));
   }
@@ -353,18 +436,6 @@ function classifyFoodProbability(input: {
   }
 
   return 10;
-}
-
-export function classifyPriority(score: number, stage: ExpirationStage): Priority {
-  if (score >= 80 || ((stage === "urgent" || stage === "capture") && score >= 60)) {
-    return "high";
-  }
-
-  if (score >= 50) {
-    return "medium";
-  }
-
-  return "low";
 }
 
 function recommendedTargetRole(type: OpportunityType) {
@@ -397,7 +468,7 @@ function recommendedAction(type: OpportunityType, stage: ExpirationStage) {
     return "Start relationship outreach and monitor for renewal or rebid signals.";
   }
 
-  return "Track on watchlist and revisit as the contract moves closer to expiration.";
+  return "Track on the watchlist and revisit as the contract moves closer to expiration.";
 }
 
 function findKeywords(text: string, keywords: readonly string[]) {
@@ -407,19 +478,4 @@ function findKeywords(text: string, keywords: readonly string[]) {
 
 function uniqueStrings(values: string[]) {
   return Array.from(new Set(values));
-}
-
-function calculateDaysUntilEnd(endDate: string | null, today: Date) {
-  if (!endDate) {
-    return null;
-  }
-
-  const end = new Date(`${endDate}T00:00:00Z`);
-  if (Number.isNaN(end.getTime())) {
-    return null;
-  }
-
-  const baseline = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
-  const diff = end.getTime() - baseline.getTime();
-  return Math.ceil(diff / 86_400_000);
 }

@@ -1,0 +1,1 @@
+export const OPPORTUNITY_PAGE_SIZE = 50;

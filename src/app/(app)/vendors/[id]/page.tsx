@@ -2,6 +2,8 @@ import Link from "next/link";
 import { ManualContactForm } from "@/components/manual-contact-form";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 import { getVendorDetail } from "@/lib/data/queries";
+import { getDataCapabilities } from "@/lib/data/capabilities";
+import { hasSupabaseAdminEnv } from "@/lib/supabase/server";
 import { formatCurrency, formatDate, shortText } from "@/lib/utils";
 
 type VendorPageProps = {
@@ -11,6 +13,7 @@ type VendorPageProps = {
 export default async function VendorDetailPage({ params }: VendorPageProps) {
   const { id } = await params;
   const detail = await getVendorDetail(id);
+  const capabilities = getDataCapabilities(hasSupabaseAdminEnv());
 
   if (!detail) {
     return <EmptyState title="Vendor unavailable" detail="Configure Supabase or import data to view vendors." />;
@@ -60,7 +63,7 @@ export default async function VendorDetailPage({ params }: VendorPageProps) {
               ))}
             </div>
           )}
-          <ManualContactForm vendorId={detail.vendor.id} />
+          <ManualContactForm vendorId={detail.vendor.id} writable={capabilities.canManageContacts} />
         </Card>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">

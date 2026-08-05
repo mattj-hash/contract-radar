@@ -2,11 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { checkbookIngestionAgent } from "@/lib/agents/ingestion";
+import { CheckbookIngestionError, checkbookIngestionAgent } from "@/lib/agents/ingestion";
 import { opportunityScoringAgent } from "@/lib/agents/opportunity-scoring";
 import { outreachPacketAgent } from "@/lib/agents/outreach";
 import { proposalPacketAgent } from "@/lib/agents/proposal";
 import type { OpportunityStatus } from "@/lib/database.types";
+import { outreachPacketStatusSchema, proposalPacketStatusSchema } from "@/lib/packets/status";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient, hasSupabaseAdminEnv } from "@/lib/supabase/server";
 
@@ -22,7 +23,7 @@ const importSchema = z.object({
   agency_code: z.string().trim().optional(),
   end_from: z.string().trim().optional(),
   end_to: z.string().trim().optional(),
-  fiscal_years: z.array(z.string().trim()).default([]),
+  fiscal_years: z.array(z.string().trim().regex(/^\d{4}$/)).max(10).default([]),
 });
 
 const statusSchema = z.object({
@@ -44,6 +45,10 @@ const statusSchema = z.object({
   ]),
 });
 
+const opportunityActionSchema = z.object({
+  opportunity_id: z.string().uuid(),
+});
+
 const contactSchema = z.object({
   vendor_id: z.string().uuid(),
   name: z.string().trim().min(1),
@@ -62,7 +67,7 @@ const outreachUpdateSchema = z.object({
   call_script: z.string().trim().min(1),
   capability_note: z.string().trim().min(1),
   evidence_summary: z.string().trim().min(1),
-  status: z.string().trim().min(1),
+  status: outreachPacketStatusSchema,
 });
 
 const proposalUpdateSchema = z.object({
@@ -73,7 +78,7 @@ const proposalUpdateSchema = z.object({
   technical_approach: z.string().trim().min(1),
   pricing_assumptions: z.string().trim().min(1),
   attachment_checklist: z.string().trim().min(1),
-  status: z.string().trim().min(1),
+  status: proposalPacketStatusSchema,
 });
 
 export async function runImportAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
@@ -102,8 +107,13 @@ export async function runImportAction(_previous: ActionState, formData: FormData
     let recordsFetched = 0;
     let contractsUpserted = 0;
     let subcontractsUpserted = 0;
+    let contractsScored = 0;
+    let remainingRecords = parsed.data.max_records;
 
-  for (const fiscalYear of years) {
+    for (const fiscalYear of years) {
+      if (remainingRecords <= 0) {
+        break;
+      }
       const endDateRange =
         parsed.data.end_from || parsed.data.end_to
           ? {
@@ -111,25 +121,38 @@ export async function runImportAction(_previous: ActionState, formData: FormData
               to: cleanOptional(parsed.data.end_to),
             }
           : undefined;
-      const result = await checkbookIngestionAgent({
-        status: parsed.data.status,
-        category: parsed.data.category,
-        max_records: parsed.data.max_records,
-        fiscal_year: fiscalYear,
-        agency_code: cleanOptional(parsed.data.agency_code),
-        end_date_range: endDateRange,
-      });
+      let result: Awaited<ReturnType<typeof checkbookIngestionAgent>>;
+      try {
+        result = await checkbookIngestionAgent({
+          status: parsed.data.status,
+          category: parsed.data.category,
+          max_records: remainingRecords,
+          fiscal_year: fiscalYear,
+          agency_code: cleanOptional(parsed.data.agency_code),
+          end_date_range: endDateRange,
+        });
+      } catch (error: unknown) {
+        if (error instanceof CheckbookIngestionError && error.touchedContractIds.length > 0) {
+          await opportunityScoringAgent({ contractIds: error.touchedContractIds });
+        }
+        throw error;
+      }
       recordsFetched += result.recordsFetched;
       contractsUpserted += result.contractsUpserted;
       subcontractsUpserted += result.subcontractsUpserted;
+      remainingRecords -= result.recordsFetched;
+
+      if (result.touchedContractIds.length > 0) {
+        const scoring = await opportunityScoringAgent({ contractIds: result.touchedContractIds });
+        contractsScored += scoring.contractsReviewed;
+      }
     }
 
-    await opportunityScoringAgent();
     revalidateAll();
 
     return {
       ok: true,
-      message: `Import complete: ${recordsFetched} Checkbook rows, ${contractsUpserted} contract records, ${subcontractsUpserted} visible subcontracts.`,
+      message: `Import complete: ${recordsFetched} of ${parsed.data.max_records} allowed Checkbook rows, ${contractsUpserted} contract records, ${subcontractsUpserted} visible subcontracts, ${contractsScored} contracts scored.`,
     };
   } catch (error: unknown) {
     return { ok: false, message: error instanceof Error ? error.message : "Import failed." };
@@ -152,8 +175,11 @@ export async function generateOutreachAction(formData: FormData): Promise<void> 
     throw new Error(authError.message);
   }
 
-  const id = String(formData.get("opportunity_id") ?? "");
-  await outreachPacketAgent(id);
+  const parsed = opportunityActionSchema.safeParse({ opportunity_id: formData.get("opportunity_id") });
+  if (!parsed.success) {
+    throw new Error(z.prettifyError(parsed.error));
+  }
+  await outreachPacketAgent(parsed.data.opportunity_id);
   revalidateAll();
 }
 
@@ -163,8 +189,11 @@ export async function generateProposalAction(formData: FormData): Promise<void> 
     throw new Error(authError.message);
   }
 
-  const id = String(formData.get("opportunity_id") ?? "");
-  await proposalPacketAgent(id);
+  const parsed = opportunityActionSchema.safeParse({ opportunity_id: formData.get("opportunity_id") });
+  if (!parsed.success) {
+    throw new Error(z.prettifyError(parsed.error));
+  }
+  await proposalPacketAgent(parsed.data.opportunity_id);
   revalidateAll();
 }
 
@@ -314,4 +343,5 @@ function revalidateAll() {
   revalidatePath("/contracts");
   revalidatePath("/vendors");
   revalidatePath("/opportunities");
+  revalidatePath("/workflow");
 }

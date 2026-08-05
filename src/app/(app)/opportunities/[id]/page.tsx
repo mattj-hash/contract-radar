@@ -4,6 +4,8 @@ import { ManualContactForm } from "@/components/manual-contact-form";
 import { StatusSelect } from "@/components/status-select";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 import { getOpportunityDetail } from "@/lib/data/queries";
+import { getDataCapabilities } from "@/lib/data/capabilities";
+import { hasSupabaseAdminEnv } from "@/lib/supabase/server";
 import { formatCurrency, formatDate, shortText, toTitleCase } from "@/lib/utils";
 
 type OpportunityPageProps = {
@@ -13,6 +15,7 @@ type OpportunityPageProps = {
 export default async function OpportunityDetailPage({ params }: OpportunityPageProps) {
   const { id } = await params;
   const detail = await getOpportunityDetail(id);
+  const capabilities = getDataCapabilities(hasSupabaseAdminEnv());
 
   if (!detail) {
     return <EmptyState title="Opportunity unavailable" detail="Configure Supabase or run scoring to view opportunities." />;
@@ -25,7 +28,7 @@ export default async function OpportunityDetailPage({ params }: OpportunityPageP
       <PageHeader
         title={detail.opportunity.opportunity_type}
         description={detail.opportunity.recommended_action ?? "Review the Checkbook evidence before taking action."}
-        actions={
+        actions={capabilities.canGeneratePackets ? (
           <>
             <form action={generateOutreachAction}>
               <input type="hidden" name="opportunity_id" value={detail.opportunity.id} />
@@ -40,7 +43,7 @@ export default async function OpportunityDetailPage({ params }: OpportunityPageP
               </button>
             </form>
           </>
-        }
+        ) : null}
       />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
@@ -68,7 +71,11 @@ export default async function OpportunityDetailPage({ params }: OpportunityPageP
         </Card>
         <Card>
           <h2 className="mb-4 text-sm font-semibold">Pipeline</h2>
-          <StatusSelect opportunityId={detail.opportunity.id} status={detail.opportunity.status} />
+          <StatusSelect
+            opportunityId={detail.opportunity.id}
+            status={detail.opportunity.status}
+            writable={capabilities.canUpdatePipeline}
+          />
         </Card>
       </div>
       <Card>
@@ -97,7 +104,10 @@ export default async function OpportunityDetailPage({ params }: OpportunityPageP
                   ))}
                 </div>
               )}
-              <ManualContactForm vendorId={detail.contract.prime_vendor_id} />
+              <ManualContactForm
+                vendorId={detail.contract.prime_vendor_id}
+                writable={capabilities.canManageContacts}
+              />
             </>
           ) : (
             <EmptyState title="No prime vendor id" detail="This contract row did not resolve to a vendor record." />

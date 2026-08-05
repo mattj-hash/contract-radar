@@ -2,32 +2,25 @@
 
 import { useState, useTransition } from "react";
 import { updateOpportunityStatusAction } from "@/app/actions";
-import type { OpportunityStatus } from "@/lib/database.types";
+import { OPPORTUNITY_STATUSES, type OpportunityStatus } from "@/lib/database.types";
 
-const statuses: OpportunityStatus[] = [
-  "new",
-  "needs_review",
-  "contact_research",
-  "outreach_ready",
-  "outreach_sent",
-  "meeting_requested",
-  "meeting_booked",
-  "proposal_requested",
-  "proposal_drafted",
-  "submitted",
-  "won",
-  "lost",
-  "dormant",
-];
-
-export function StatusSelect({ opportunityId, status }: { opportunityId: string; status: OpportunityStatus }) {
+export function StatusSelect({
+  opportunityId,
+  status,
+  writable,
+}: {
+  opportunityId: string;
+  status: OpportunityStatus;
+  writable: boolean;
+}) {
   const [current, setCurrent] = useState(status);
   const [isPending, startTransition] = useTransition();
 
   return (
     <select
       value={current}
-      disabled={isPending}
+      disabled={isPending || !writable}
+      title={writable ? "Update opportunity status" : "Status updates are disabled in snapshot mode"}
       className="h-8 rounded-md border border-border bg-white px-2 text-xs"
       aria-label="Opportunity status"
       onChange={(event) => {
@@ -41,7 +34,7 @@ export function StatusSelect({ opportunityId, status }: { opportunityId: string;
         });
       }}
     >
-      {statuses.map((item) => (
+      {OPPORTUNITY_STATUSES.map((item) => (
         <option key={item} value={item}>
           {item.replaceAll("_", " ")}
         </option>

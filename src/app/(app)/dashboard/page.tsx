@@ -1,13 +1,13 @@
 import Link from "next/link";
-import { CalendarClock, Crosshair, Database, ShieldCheck, UsersRound } from "lucide-react";
+import { Activity, CalendarClock, Crosshair, Database, ShieldCheck, UsersRound } from "lucide-react";
 import { Badge, ButtonLink, Card, EmptyState, KpiCard, PageHeader, SetupNotice } from "@/components/ui";
-import { getDashboardData, type OpportunityListItem } from "@/lib/data/queries";
+import { getDashboardData, getWorkflowMonitorData, type OpportunityListItem } from "@/lib/data/queries";
 import { formatCurrency, formatDate, shortText, toTitleCase } from "@/lib/utils";
 
 type BadgeTone = "neutral" | "good" | "warning" | "danger" | "accent";
 
 export default async function DashboardPage() {
-  const data = await getDashboardData();
+  const [data, workflow] = await Promise.all([getDashboardData(), getWorkflowMonitorData()]);
   const snapshotDate = data.snapshotGeneratedAt ? formatDate(data.snapshotGeneratedAt.slice(0, 10)) : null;
   const maxStageCount = Math.max(...data.captureStages.map((stage) => stage.count), 1);
   const maxTypeCount = Math.max(...data.opportunityTypes.map((type) => type.count), 1);
@@ -20,7 +20,7 @@ export default async function DashboardPage() {
         actions={
           <>
             <ButtonLink href="/opportunities">Review pipeline</ButtonLink>
-            <ButtonLink href="/imports">Run import</ButtonLink>
+            {workflow.writable ? <ButtonLink href="/imports">Run import</ButtonLink> : null}
           </>
         }
       />
@@ -99,6 +99,30 @@ export default async function DashboardPage() {
         <KpiCard label="Needs contact research" value={formatInteger(data.needingContactResearch)} detail="No verified person yet" />
         <KpiCard label="Outreach drafts ready" value={formatInteger(data.outreachDraftsReady)} detail="Human approval required" />
       </div>
+
+      <Card>
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-start gap-3">
+            <Activity className="mt-0.5 h-5 w-5 text-accent" aria-hidden="true" />
+            <div>
+              <h2 className="text-sm font-semibold">Checkbook workflow</h2>
+              <p className="mt-1 text-sm leading-6 text-muted">
+                {formatInteger(workflow.totals.stages)} real stages, {formatInteger(workflow.totals.blockedStages)} waiting on human input,
+                {" "}
+                {formatInteger(workflow.totals.failedStages)} failed or degraded, and {formatInteger(workflow.totals.draftsReady)} packets ready.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {workflow.services.slice(0, 5).map((service) => (
+              <Badge key={service.id} tone={agentStatusTone(service.status)}>
+                {service.name}: {toTitleCase(service.status)}
+              </Badge>
+            ))}
+            <ButtonLink href="/workflow">Monitor pipeline</ButtonLink>
+          </div>
+        </div>
+      </Card>
 
       <section className="grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,0.8fr)]">
         <Card>
@@ -358,4 +382,21 @@ function stageTone(stage: string): BadgeTone {
 
 function isInference(opportunity: OpportunityListItem) {
   return ["Likely Food Subcontract", "Prime Relationship Target"].includes(opportunity.opportunity_type);
+}
+
+function agentStatusTone(status: string): BadgeTone {
+  if (status === "succeeded") {
+    return "good";
+  }
+  if (status === "running") {
+    return "accent";
+  }
+  if (status === "blocked") {
+    return "warning";
+  }
+  if (status === "failed" || status === "degraded") {
+    return "danger";
+  }
+
+  return "neutral";
 }

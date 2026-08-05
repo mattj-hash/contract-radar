@@ -1,4 +1,9 @@
-import { classifyExpirationStage, classifyPriority, type ExpirationStage } from "@/lib/agents/scoring";
+import {
+  calculateDaysUntilEnd,
+  classifyExpirationStage,
+  classifyPriority,
+  type ExpirationStage,
+} from "@/lib/agents/scoring";
 import type { Database } from "@/lib/database.types";
 
 type ContractRow = Database["public"]["Tables"]["contracts"]["Row"];
@@ -73,14 +78,23 @@ const priorityRank: Record<string, number> = {
   low: 2,
 };
 
-export function buildDashboardIntelligence(opportunities: DashboardOpportunity[]): DashboardIntelligence {
-  const normalized = opportunities.map(normalizeOpportunityTiming);
+export function buildDashboardIntelligence(
+  opportunities: DashboardOpportunity[],
+  today = new Date(),
+): DashboardIntelligence {
+  const normalized = opportunities.map((opportunity) =>
+    normalizeOpportunityTiming(opportunity, opportunity.contract?.end_date ?? null, today),
+  );
   const active = normalized.filter((opportunity) => opportunity.opportunity_type !== "Ignore");
   const total = active.length || 1;
+  const rankedTop = uniqueContractSignals(active.toSorted(compareOpportunities));
+  const rankedQueue = uniqueContractSignals(
+    active.filter(isCommandCandidate).toSorted(compareCommandQueue),
+  );
 
   return {
-    topOpportunities: normalized.toSorted(compareOpportunities).slice(0, 12),
-    commandQueue: normalized.filter(isCommandCandidate).toSorted(compareCommandQueue).slice(0, 8),
+    topOpportunities: rankedTop.slice(0, 12),
+    commandQueue: rankedQueue.slice(0, 8),
     captureStages: summarizeStages(active, total),
     opportunityTypes: summarizeCategories(active.map((opportunity) => opportunity.opportunity_type), total, 6),
     topAgencies: summarizeAgencies(active),
@@ -90,12 +104,34 @@ export function buildDashboardIntelligence(opportunities: DashboardOpportunity[]
   };
 }
 
-export function normalizeOpportunityTiming<T extends Pick<OpportunityRow, "days_until_end" | "fit_score" | "expiration_stage" | "priority">>(
+function uniqueContractSignals(opportunities: DashboardOpportunity[]) {
+  const seen = new Set<string>();
+
+  return opportunities.filter((opportunity) => {
+    const contract = opportunity.contract;
+    const key = contract
+      ? `${contract.source_contract_id}|${contract.prime_vendor_name}`
+      : `opportunity:${opportunity.id}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+export function normalizeOpportunityTiming<
+  T extends Pick<OpportunityRow, "days_until_end" | "fit_score" | "expiration_stage" | "priority">,
+>(
   opportunity: T,
+  contractEndDate: string | null,
+  today = new Date(),
 ) {
-  const expirationStage = classifyExpirationStage(opportunity.days_until_end);
+  const daysUntilEnd = calculateDaysUntilEnd(contractEndDate, today);
+  const expirationStage = classifyExpirationStage(daysUntilEnd);
   return {
     ...opportunity,
+    days_until_end: daysUntilEnd,
     expiration_stage: expirationStage,
     priority: classifyPriority(opportunity.fit_score, expirationStage),
   };

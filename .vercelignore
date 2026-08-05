@@ -1,0 +1,3 @@
+# The deployment reads the compressed Checkbook-only snapshot at runtime.
+data/checkbook-snapshot.json
+!data/checkbook-snapshot.json.gz
