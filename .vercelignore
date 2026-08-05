@@ -1,3 +1,5 @@
-# The deployment reads the compressed Checkbook-only snapshot at runtime.
+# The deployment reads compressed verified snapshots at runtime.
 data/checkbook-snapshot.json
+data/procurement-radar.json
 !data/checkbook-snapshot.json.gz
+!data/procurement-radar.json.gz

@@ -1,12 +1,29 @@
 import Link from "next/link";
-import { generateOutreachAction, generateProposalAction } from "@/app/actions";
-import { ManualContactForm } from "@/components/manual-contact-form";
-import { StatusSelect } from "@/components/status-select";
+import {
+  ArrowLeft,
+  Building2,
+  CalendarDays,
+  Download,
+  ExternalLink,
+  FileCheck2,
+  Mail,
+  ShieldCheck,
+  UserRound,
+} from "lucide-react";
+import { PursuitControl } from "@/components/pursuit-control";
+import { RadarOpportunityRow } from "@/components/radar-opportunity-row";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
-import { getOpportunityDetail } from "@/lib/data/queries";
-import { getDataCapabilities } from "@/lib/data/capabilities";
-import { hasSupabaseAdminEnv } from "@/lib/supabase/server";
-import { formatCurrency, formatDate, shortText, toTitleCase } from "@/lib/utils";
+import { getRadarOpportunities, getRadarOpportunity } from "@/lib/radar/data";
+import {
+  deadlineLabel,
+  formatRadarAmount,
+  formatRadarDate,
+  laneDescriptions,
+  laneLabels,
+  laneTone,
+  priorityTone,
+  sourceLabels,
+} from "@/lib/radar/presentation";
 
 type OpportunityPageProps = {
   params: Promise<{ id: string }>;
@@ -14,160 +31,176 @@ type OpportunityPageProps = {
 
 export default async function OpportunityDetailPage({ params }: OpportunityPageProps) {
   const { id } = await params;
-  const detail = await getOpportunityDetail(id);
-  const capabilities = getDataCapabilities(hasSupabaseAdminEnv());
+  const opportunity = await getRadarOpportunity(id);
 
-  if (!detail) {
-    return <EmptyState title="Opportunity unavailable" detail="Configure Supabase or run scoring to view opportunities." />;
+  if (!opportunity) {
+    return <EmptyState title="Opportunity not found" detail="The record may have left the current official feed or the source snapshot may need a refresh." />;
   }
 
-  const evidence = detail.opportunity.evidence;
+  const related = (await getRadarOpportunities({ agency: opportunity.agency }))
+    .filter((item) => item.id !== opportunity.id)
+    .slice(0, 4);
 
   return (
     <div className="space-y-6">
+      <Link href="/opportunities" className="inline-flex items-center gap-2 text-sm font-medium text-muted hover:text-foreground">
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to pursuit queue
+      </Link>
+
       <PageHeader
-        title={detail.opportunity.opportunity_type}
-        description={detail.opportunity.recommended_action ?? "Review the Checkbook evidence before taking action."}
-        actions={capabilities.canGeneratePackets ? (
+        title={opportunity.title}
+        description={opportunity.recommendedAction}
+        actions={
           <>
-            <form action={generateOutreachAction}>
-              <input type="hidden" name="opportunity_id" value={detail.opportunity.id} />
-              <button type="submit" className="h-9 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground">
-                Generate outreach packet
-              </button>
-            </form>
-            <form action={generateProposalAction}>
-              <input type="hidden" name="opportunity_id" value={detail.opportunity.id} />
-              <button type="submit" className="h-9 rounded-md border border-border bg-white px-3 text-sm font-medium">
-                Generate proposal packet
-              </button>
-            </form>
+            <a href={opportunity.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-white px-3 text-sm font-medium hover:bg-zinc-50">
+              Official source <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            </a>
+            <a href={`/opportunities/${opportunity.id}/download?packet=outreach`} className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-white px-3 text-sm font-medium hover:bg-zinc-50">
+              Outreach draft <Mail className="h-4 w-4" aria-hidden="true" />
+            </a>
+            <a href={`/opportunities/${opportunity.id}/download?packet=proposal`} className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground hover:bg-teal-800">
+              Proposal skeleton <Download className="h-4 w-4" aria-hidden="true" />
+            </a>
           </>
-        ) : null}
+        }
       />
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <div className="mb-4 flex flex-wrap gap-2">
-            <Badge tone={detail.opportunity.priority === "high" ? "danger" : "neutral"}>
-              {toTitleCase(detail.opportunity.priority)}
-            </Badge>
-            <Badge tone="accent">{detail.opportunity.fit_score} fit</Badge>
-            <Badge tone="good">{detail.opportunity.food_probability}% food probability</Badge>
-            <Badge tone="warning">{detail.opportunity.expiration_stage}</Badge>
-            {detail.contacts.length === 0 ? <Badge tone="warning">Needs Manual Contact</Badge> : null}
-            {detail.contract?.includes_subvendors ? <Badge tone="accent">Has Subvendors</Badge> : null}
+
+      <section className="grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(300px,0.55fr)]">
+        <Card>
+          <div className="flex flex-wrap gap-2">
+            <Badge tone={priorityTone(opportunity.priority)}>{opportunity.priority} priority</Badge>
+            <Badge tone={laneTone(opportunity.lane)}>{laneLabels[opportunity.lane]}</Badge>
+            <Badge tone={opportunity.confidence === "high" ? "good" : "warning"}>{opportunity.confidence} confidence</Badge>
+            <Badge>{sourceLabels[opportunity.source]}</Badge>
           </div>
-          <dl className="grid gap-4 md:grid-cols-2">
-            <Detail label="Prime contractor" value={detail.contract?.prime_vendor_name ?? "Unknown"} />
-            <Detail label="Agency" value={detail.contract?.contracting_agency ?? "Unknown"} />
-            <Detail label="Contract ID" value={detail.contract?.source_contract_id ?? "Unknown"} />
-            <Detail label="End date" value={formatDate(detail.contract?.end_date)} />
-            <Detail label="Current amount" value={formatCurrency(detail.contract?.current_amount)} />
-            <Detail label="Recommended target role" value={detail.opportunity.recommended_target_role ?? "Manual research needed"} />
-          </dl>
-          <p className="mt-5 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
-            Actual contact person is {detail.contacts.length === 0 ? "unknown. Add a verified manual contact before sending." : "available from manual entry. Review before sending."}
-          </p>
+          <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <Fact icon={<Building2 className="h-4 w-4" />} label="Agency" value={opportunity.agency} />
+            <Fact icon={<CalendarDays className="h-4 w-4" />} label="Timing" value={deadlineLabel(opportunity)} detail={opportunity.dueAt ? `Due ${formatRadarDate(opportunity.dueAt)}` : undefined} />
+            <Fact icon={<FileCheck2 className="h-4 w-4" />} label="PIN / EPIN" value={opportunity.pin ?? "Not published"} />
+            <Fact label="Procurement method" value={opportunity.procurementMethod ?? "Not published"} />
+            <Fact label="Published value" value={formatRadarAmount(opportunity.amount)} />
+            <Fact label="Rules-based score" value={`${opportunity.score}/100`} />
+            <Fact label="Named incumbent / awardee" value={opportunity.incumbentVendor ?? "Not published"} />
+            <Fact label="Anticipated start" value={formatRadarDate(opportunity.anticipatedStartAt)} />
+            <Fact label="Recommended target role" value={opportunity.recommendedTargetRole} />
+          </div>
+          <div className="mt-6 border-t border-border pt-5">
+            <h2 className="text-sm font-semibold">Why it is in this lane</h2>
+            <p className="mt-2 text-sm leading-6 text-muted">{laneDescriptions[opportunity.lane]}</p>
+          </div>
         </Card>
+
         <Card>
-          <h2 className="mb-4 text-sm font-semibold">Pipeline</h2>
-          <StatusSelect
-            opportunityId={detail.opportunity.id}
-            status={detail.opportunity.status}
-            writable={capabilities.canUpdatePipeline}
-          />
+          <div className="flex items-center gap-2">
+            <UserRound className="h-4 w-4 text-accent" aria-hidden="true" />
+            <h2 className="text-sm font-semibold">Contact status</h2>
+          </div>
+          {opportunity.contact ? (
+            <div className="mt-5">
+              <Badge tone="good">Official notice contact</Badge>
+              <div className="mt-3 font-semibold">{opportunity.contact.name ?? "Name not published"}</div>
+              <div className="mt-1 text-sm text-muted">{opportunity.contact.email ?? "Email not published"}</div>
+              <div className="mt-1 text-sm text-muted">{opportunity.contact.phone ?? "Phone not published"}</div>
+              <p className="mt-4 border-t border-border pt-4 text-xs leading-5 text-muted">This contact came directly from the official notice. Confirm relevance before outreach.</p>
+            </div>
+          ) : (
+            <div className="mt-5">
+              <Badge tone="warning">Actual person unknown</Badge>
+              <p className="mt-3 text-sm leading-6 text-muted">No individual contact was published. Use <strong className="font-medium text-foreground">[Name]</strong> until a real person is manually verified.</p>
+              <div className="mt-4 border-t border-border pt-4">
+                <div className="text-xs font-medium uppercase tracking-wide text-muted">Research target</div>
+                <div className="mt-1 text-sm font-semibold">{opportunity.recommendedTargetRole}</div>
+              </div>
+            </div>
+          )}
         </Card>
-      </div>
+      </section>
+
       <Card>
-        <h2 className="mb-4 text-sm font-semibold">Evidence and score breakdown</h2>
-        <pre className="overflow-auto rounded-md bg-zinc-950 p-3 text-xs leading-5 text-zinc-100">
-          {JSON.stringify(evidence, null, 2)}
-        </pre>
+        <h2 className="text-sm font-semibold">Official scope summary</h2>
+        <p className="mt-3 max-w-5xl whitespace-pre-line text-sm leading-7 text-foreground">{opportunity.summary || "No scope narrative was published in the source feed."}</p>
+        <div className="mt-5 flex flex-wrap gap-2 border-t border-border pt-4">
+          {opportunity.evidence.matchedFoodKeywords.map((keyword) => <Badge key={keyword} tone="good">{keyword}</Badge>)}
+          {opportunity.evidence.matchedContextKeywords.map((keyword) => <Badge key={keyword} tone="accent">{keyword}</Badge>)}
+          {opportunity.evidence.matchedAdjacentKeywords.map((keyword) => <Badge key={keyword}>{keyword}</Badge>)}
+        </div>
       </Card>
-      <div className="grid gap-4 lg:grid-cols-2">
+
+      <section className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <h2 className="mb-4 text-sm font-semibold">Manual contacts</h2>
-          {detail.contract?.prime_vendor_id ? (
-            <>
-              {detail.contacts.length === 0 ? (
-                <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
-                  No manual contact exists. Outreach will use [Name] until the user adds verified contact details.
-                </p>
-              ) : (
-                <div className="mb-4 space-y-3">
-                  {detail.contacts.map((contact) => (
-                    <div key={contact.id} className="rounded-md border border-border p-3">
-                      <div className="font-medium">{contact.name}</div>
-                      <div className="text-sm text-muted">{contact.title ?? "No title"}</div>
-                      <div className="mt-2 text-sm">{contact.email ?? "No email"}</div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <ManualContactForm
-                vendorId={detail.contract.prime_vendor_id}
-                writable={capabilities.canManageContacts}
-              />
-            </>
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+            <h2 className="text-sm font-semibold">Published evidence</h2>
+          </div>
+          {opportunity.evidence.directEvidence.length ? (
+            <ul className="mt-4 space-y-3">
+              {opportunity.evidence.directEvidence.map((item) => <li key={item} className="border-l-2 border-emerald-500 pl-3 text-sm leading-6">{item}</li>)}
+            </ul>
           ) : (
-            <EmptyState title="No prime vendor id" detail="This contract row did not resolve to a vendor record." />
+            <p className="mt-4 text-sm leading-6 text-muted">No additional direct fact beyond the official title and source summary is available.</p>
           )}
         </Card>
         <Card>
-          <h2 className="mb-4 text-sm font-semibold">Visible subvendors</h2>
-          {detail.subcontracts.length === 0 ? (
-            <EmptyState title="No visible subvendors" detail="Checkbook has no visible subvendor rows for this imported contract record." />
+          <div className="flex items-center gap-2">
+            <span className="h-4 w-4 rounded-sm border border-amber-300 bg-amber-100" aria-hidden="true" />
+            <h2 className="text-sm font-semibold">Inferences to validate</h2>
+          </div>
+          {opportunity.evidence.inferences.length ? (
+            <ul className="mt-4 space-y-3">
+              {opportunity.evidence.inferences.map((item) => <li key={item} className="border-l-2 border-amber-400 pl-3 text-sm leading-6">{item}</li>)}
+            </ul>
           ) : (
-            <div className="space-y-3">
-              {detail.subcontracts.map((subcontract) => (
-                <div key={subcontract.id} className="rounded-md border border-border p-3">
-                  <div className="font-medium">{subcontract.sub_vendor_name}</div>
-                  <p className="mt-1 text-sm text-muted">{shortText(subcontract.sub_contract_purpose, 120)}</p>
-                </div>
-              ))}
-            </div>
+            <p className="mt-4 text-sm leading-6 text-muted">No food-service inference is needed; the official scope contains direct food terms.</p>
           )}
         </Card>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
+      </section>
+
+      <Card>
+        <div className="mb-5">
+          <h2 className="text-sm font-semibold">Pursuit workspace</h2>
+          <p className="mt-1 text-sm text-muted">Record the human decision, next action, verified contact, and relationship notes.</p>
+        </div>
+        <PursuitControl opportunityId={opportunity.id} />
+      </Card>
+
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold">Source trail</h2>
+            <p className="mt-1 text-sm text-muted">Published {formatRadarDate(opportunity.publishedAt)} by {sourceLabels[opportunity.source]}.</p>
+          </div>
+          <a href={opportunity.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-sm font-medium text-accent hover:underline">
+            Open official record <ExternalLink className="h-4 w-4" aria-hidden="true" />
+          </a>
+        </div>
+        {opportunity.documentUrls.length ? (
+          <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
+            {opportunity.documentUrls.map((url, index) => (
+              <a key={url} href={url} target="_blank" rel="noreferrer" className="rounded-md border border-border bg-white px-3 py-2 text-sm font-medium hover:bg-zinc-50">Document {index + 1}</a>
+            ))}
+          </div>
+        ) : null}
+      </Card>
+
+      {related.length ? (
         <Card>
-          <h2 className="mb-4 text-sm font-semibold">Outreach packets</h2>
-          {detail.outreachPackets.length === 0 ? (
-            <EmptyState title="No outreach packet" detail="Generate a draft from the opportunity evidence." />
-          ) : (
-            <div className="space-y-2">
-              {detail.outreachPackets.map((packet) => (
-                <Link key={packet.id} href={`/outreach/${packet.id}`} className="block rounded-md border border-border p-3 hover:bg-zinc-50">
-                  {packet.subject}
-                </Link>
-              ))}
-            </div>
-          )}
+          <div className="mb-5 flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold">More from {opportunity.agency}</h2>
+            <Link href={`/opportunities?agency=${encodeURIComponent(opportunity.agency)}`} className="text-sm font-medium text-accent hover:underline">See agency queue</Link>
+          </div>
+          {related.map((item) => <RadarOpportunityRow key={item.id} opportunity={item} showSummary={false} />)}
         </Card>
-        <Card>
-          <h2 className="mb-4 text-sm font-semibold">Proposal packets</h2>
-          {detail.proposalPackets.length === 0 ? (
-            <EmptyState title="No proposal packet" detail="Generate a skeleton before a confirmed proposal conversation." />
-          ) : (
-            <div className="space-y-2">
-              {detail.proposalPackets.map((packet) => (
-                <Link key={packet.id} href={`/proposal/${packet.id}`} className="block rounded-md border border-border p-3 hover:bg-zinc-50">
-                  {packet.title}
-                </Link>
-              ))}
-            </div>
-          )}
-        </Card>
-      </div>
+      ) : null}
     </div>
   );
 }
 
-function Detail({ label, value }: { label: string; value: string }) {
+function Fact({ icon, label, value, detail }: { icon?: React.ReactNode; label: string; value: string; detail?: string | undefined }) {
   return (
-    <div>
-      <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
-      <dd className="mt-1 text-sm text-foreground">{value}</dd>
+    <div className="min-w-0 border-t border-border pt-4">
+      <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">{icon}{label}</div>
+      <div className="mt-1.5 break-words text-sm font-semibold text-foreground">{value}</div>
+      {detail ? <div className="mt-1 text-xs text-muted">{detail}</div> : null}
     </div>
   );
 }

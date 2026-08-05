@@ -91,14 +91,14 @@ export default async function VendorDetailPage({ params }: VendorPageProps) {
           ) : (
             <div className="space-y-3">
               {detail.opportunities.map((opportunity) => (
-                <Link key={opportunity.id} href={`/opportunities/${opportunity.id}`} className="block rounded-md border border-border p-4 hover:bg-zinc-50">
+                <div key={opportunity.id} className="rounded-md border border-border p-4">
                   <div className="flex flex-wrap gap-2">
                     <Badge tone={opportunity.priority === "high" ? "danger" : "neutral"}>{opportunity.fit_score}</Badge>
                     <Badge tone="warning">{opportunity.expiration_stage}</Badge>
                   </div>
                   <p className="mt-2 text-sm font-medium">{opportunity.opportunity_type}</p>
                   <p className="mt-1 text-sm text-muted">{opportunity.recommended_action}</p>
-                </Link>
+                </div>
               ))}
             </div>
           )}

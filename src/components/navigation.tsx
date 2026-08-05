@@ -3,18 +3,18 @@ import { Radar } from "lucide-react";
 import { SignOutButton } from "@/components/sign-out-button";
 
 const navItems = [
-  ["Dashboard", "/dashboard"],
-  ["Imports", "/imports"],
-  ["Contracts", "/contracts"],
-  ["Vendors", "/vendors"],
-  ["Opportunities", "/opportunities"],
-  ["Workflow", "/workflow"],
+  ["Radar", "/dashboard"],
+  ["Pursuits", "/opportunities"],
+  ["Contract history", "/contracts"],
+  ["Prime map", "/vendors"],
+  ["Sources", "/imports"],
+  ["Playbook", "/workflow"],
 ] as const;
 
 export function Navigation({ email }: { email: string | null }) {
   return (
     <header className="border-b border-border bg-white">
-      <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between">
+      <div className="mx-auto flex max-w-[1440px] flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between">
         <Link href="/dashboard" className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <span className="flex h-8 w-8 items-center justify-center rounded-md bg-accent text-accent-foreground">
             <Radar className="h-4 w-4" aria-hidden="true" />
@@ -29,7 +29,7 @@ export function Navigation({ email }: { email: string | null }) {
           ))}
         </nav>
         <div className="flex items-center gap-3 text-xs text-muted">
-          {email ? <span>{email}</span> : <span>Snapshot mode</span>}
+          {email ? <span>{email}</span> : <span>Official data workspace</span>}
           {email ? <SignOutButton /> : null}
         </div>
       </div>

@@ -2,6 +2,9 @@
   "name": "contract-radar",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack",
@@ -12,6 +15,7 @@
     "snapshot:package": "tsx scripts/package-checkbook-snapshot.ts",
     "snapshot:rescore": "tsx scripts/rescore-checkbook-snapshot.ts",
     "snapshot:load-supabase": "tsx scripts/load-snapshot-to-supabase.ts",
+    "radar:refresh": "tsx scripts/refresh-procurement-radar.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },
