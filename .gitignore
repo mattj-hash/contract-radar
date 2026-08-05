@@ -13,6 +13,12 @@
 # testing
 /coverage
 
+# local agent journals
+/.agents/
+
+# generated readable snapshot; the deterministic gzip artifact is committed
+/data/checkbook-snapshot.json
+
 # next.js
 /.next/
 /out/

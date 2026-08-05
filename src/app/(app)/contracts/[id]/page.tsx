@@ -2,6 +2,8 @@ import Link from "next/link";
 import { generateOutreachAction, generateProposalAction } from "@/app/actions";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 import { getContractDetail } from "@/lib/data/queries";
+import { getDataCapabilities } from "@/lib/data/capabilities";
+import { hasSupabaseAdminEnv } from "@/lib/supabase/server";
 import { formatCurrency, formatDate, shortText, toTitleCase } from "@/lib/utils";
 
 type ContractDetailProps = {
@@ -11,6 +13,7 @@ type ContractDetailProps = {
 export default async function ContractDetailPage({ params }: ContractDetailProps) {
   const { id } = await params;
   const detail = await getContractDetail(id);
+  const capabilities = getDataCapabilities(hasSupabaseAdminEnv());
 
   if (!detail) {
     return <EmptyState title="Contract unavailable" detail="Configure Supabase or import data to view contract details." />;
@@ -24,7 +27,7 @@ export default async function ContractDetailPage({ params }: ContractDetailProps
         title={detail.contract.source_contract_id}
         description={detail.contract.purpose ?? "No purpose in Checkbook record."}
         actions={
-          primaryOpportunity ? (
+          primaryOpportunity && capabilities.canGeneratePackets ? (
             <>
               <form action={generateOutreachAction}>
                 <input type="hidden" name="opportunity_id" value={primaryOpportunity.id} />

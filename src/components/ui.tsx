@@ -23,7 +23,11 @@ export function PageHeader({
 }
 
 export function Card({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <section className={cn("rounded-lg border border-border bg-card p-5 shadow-sm", className)}>{children}</section>;
+  return (
+    <section className={cn("min-w-0 rounded-lg border border-border bg-card p-5 shadow-sm", className)}>
+      {children}
+    </section>
+  );
 }
 
 export function KpiCard({ label, value, detail }: { label: string; value: string | number; detail?: string }) {

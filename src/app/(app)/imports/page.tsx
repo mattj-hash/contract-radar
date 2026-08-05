@@ -2,9 +2,14 @@ import { ImportForm } from "@/components/import-form";
 import { Badge, Card, EmptyState, PageHeader, SetupNotice } from "@/components/ui";
 import { getDashboardData, getImportHistory } from "@/lib/data/queries";
 import { formatDate } from "@/lib/utils";
+import { getDataCapabilities } from "@/lib/data/capabilities";
+import { getNycFiscalYearOptions } from "@/lib/checkbook/fiscal-years";
+import { hasSupabaseAdminEnv } from "@/lib/supabase/server";
 
 export default async function ImportsPage() {
   const [dashboard, imports] = await Promise.all([getDashboardData(), getImportHistory()]);
+  const capabilities = getDataCapabilities(hasSupabaseAdminEnv());
+  const fiscalYears = getNycFiscalYearOptions();
 
   return (
     <div className="space-y-6">
@@ -15,7 +20,7 @@ export default async function ImportsPage() {
       {!dashboard.hasSupabase ? <SetupNotice /> : null}
       <Card>
         <h2 className="mb-4 text-sm font-semibold">Run import</h2>
-        <ImportForm />
+        <ImportForm writable={capabilities.canImport} fiscalYears={fiscalYears} />
       </Card>
       <Card>
         <h2 className="mb-4 text-sm font-semibold">Import history</h2>

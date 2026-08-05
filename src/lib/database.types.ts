@@ -19,20 +19,22 @@ type BaseTimestamps = {
 };
 
 export type ImportJobStatus = "queued" | "running" | "succeeded" | "failed";
-export type OpportunityStatus =
-  | "new"
-  | "needs_review"
-  | "contact_research"
-  | "outreach_ready"
-  | "outreach_sent"
-  | "meeting_requested"
-  | "meeting_booked"
-  | "proposal_requested"
-  | "proposal_drafted"
-  | "submitted"
-  | "won"
-  | "lost"
-  | "dormant";
+export const OPPORTUNITY_STATUSES = [
+  "new",
+  "needs_review",
+  "contact_research",
+  "outreach_ready",
+  "outreach_sent",
+  "meeting_requested",
+  "meeting_booked",
+  "proposal_requested",
+  "proposal_drafted",
+  "submitted",
+  "won",
+  "lost",
+  "dormant",
+] as const;
+export type OpportunityStatus = (typeof OPPORTUNITY_STATUSES)[number];
 
 export type Database = {
   public: {

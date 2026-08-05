@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildOutreachPacket } from "@/lib/agents/outreach";
+import { buildOutreachPacket } from "@/lib/packets/outreach-template";
 import type { Database } from "@/lib/database.types";
 
 type ContractRow = Database["public"]["Tables"]["contracts"]["Row"];

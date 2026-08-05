@@ -8,6 +8,7 @@ const navItems = [
   ["Contracts", "/contracts"],
   ["Vendors", "/vendors"],
   ["Opportunities", "/opportunities"],
+  ["Workflow", "/workflow"],
 ] as const;
 
 export function Navigation({ email }: { email: string | null }) {

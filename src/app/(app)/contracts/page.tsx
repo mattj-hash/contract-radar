@@ -45,8 +45,14 @@ export default async function ContractsPage({ searchParams }: ContractsPageProps
           <Field label="Min amount">
             <input name="amountFrom" className={inputClass} type="number" defaultValue={stringParam(params["amountFrom"])} />
           </Field>
+          <Field label="Max amount">
+            <input name="amountTo" className={inputClass} type="number" defaultValue={stringParam(params["amountTo"])} />
+          </Field>
           <Field label="Min score">
             <input name="minScore" className={inputClass} type="number" min={0} max={100} defaultValue={stringParam(params["minScore"])} />
+          </Field>
+          <Field label="Max score">
+            <input name="maxScore" className={inputClass} type="number" min={0} max={100} defaultValue={stringParam(params["maxScore"])} />
           </Field>
           <div className="md:col-span-4">
             <button type="submit" className="h-9 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground">

@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   createContractSourceHash,
@@ -10,12 +9,16 @@ import {
   parseCheckbookBoolean,
   parseCheckbookDate,
   type CheckbookRecord,
+  type RangeParam,
 } from "@/lib/checkbook/client";
+import { formatCheckbookEndDateRange, parseCheckbookEndDateRange } from "@/lib/checkbook/date-range";
 import { normalizeVendorName } from "@/lib/checkbook/normalize";
-import { buildOutreachPacket } from "@/lib/agents/outreach";
-import { buildProposalPacket } from "@/lib/agents/proposal";
+import { buildOutreachPacket } from "@/lib/packets/outreach-template";
+import { buildProposalPacket } from "@/lib/packets/proposal-template";
 import { scoreContract } from "@/lib/agents/scoring";
 import type { Database, Json } from "@/lib/database.types";
+import { writeSnapshotArtifacts } from "@/lib/data/snapshot-artifacts";
+import { selectPacketOpportunities } from "@/lib/data/packet-selection";
 
 type VendorRow = Database["public"]["Tables"]["vendors"]["Row"];
 type ContractRow = Database["public"]["Tables"]["contracts"]["Row"];
@@ -25,7 +28,19 @@ type ImportJobRow = Database["public"]["Tables"]["import_jobs"]["Row"];
 type OutreachInsert = Database["public"]["Tables"]["outreach_packets"]["Row"];
 type ProposalInsert = Database["public"]["Tables"]["proposal_packets"]["Row"];
 
-const purposeTerms = (process.env["CHECKBOOK_PURPOSE_TERMS"] ?? "food")
+type SnapshotQuery = {
+  id: string;
+  label: string;
+  status: "registered" | "pending";
+  category: "expense" | "revenue" | "all";
+  purpose: string;
+  end_date_range?: RangeParam;
+};
+
+const purposeTerms = (
+  process.env["CHECKBOOK_PURPOSE_TERMS"] ??
+  "food,meal,catering,nutrition,prepared meal,emergency feeding,home delivered,congregate,shelter,residential,senior center,older adult"
+)
   .split(",")
   .map((term) => term.trim().toLowerCase())
   .filter(Boolean);
@@ -33,72 +48,91 @@ const purposeTerms = (process.env["CHECKBOOK_PURPOSE_TERMS"] ?? "food")
 const statuses = (process.env["CHECKBOOK_STATUSES"] ?? "registered")
   .split(",")
   .map((status) => status.trim().toLowerCase())
-  .filter((status): status is "registered" | "pending" => status === "registered" || status === "pending");
-const maxRecords = 1000;
-const maxPagesPerQuery = 8;
+  .map(normalizeStatus)
+  .filter((status): status is NonNullable<typeof status> => status != null);
+const category = normalizeCategory(process.env["CHECKBOOK_CATEGORY"] ?? "expense") ?? "expense";
+const maxRecords = Math.min(parsePositiveInt(process.env["CHECKBOOK_MAX_RECORDS"], 1000), 1000);
+const maxPagesPerQuery = parsePositiveInt(process.env["CHECKBOOK_MAX_PAGES_PER_QUERY"], 4);
+const requestDelayMs = parseNonNegativeInt(process.env["CHECKBOOK_REQUEST_DELAY_MS"], 2500);
+const endDateRange = parseCheckbookEndDateRange(
+  process.env["CHECKBOOK_END_DATE_FROM"],
+  process.env["CHECKBOOK_END_DATE_TO"],
+);
 const now = new Date().toISOString();
 
 const vendorsByNormalizedName = new Map<string, VendorRow>();
 const contractsByHash = new Map<string, ContractRow>();
 const subcontractsByHash = new Map<string, SubcontractRow>();
-const importedQueries: Array<{ status: string; category: string; purpose: string; records: number }> = [];
+const importedQueries: Array<SnapshotQuery & { records: number; truncated: boolean }> = [];
 const importJobs: ImportJobRow[] = [];
+let lastRequestStartedAt = 0;
 
 async function main() {
-  for (const status of statuses) {
-    for (const purpose of purposeTerms) {
-      let recordsFrom = 1;
-      let queryRecords = 0;
-      let lastRequestXml = "";
+  const querySpecs = buildSnapshotQueries();
+  for (const query of querySpecs) {
+    let recordsFrom = 1;
+    let queryRecords = 0;
+    let lastRequestXml = "";
+    let truncated = false;
+    let compatibilityFallbackUsed = false;
 
-      for (let page = 1; page <= maxPagesPerQuery; page += 1) {
-        const result = await fetchContractsPage({
-          status,
-          category: "expense",
-          purpose,
-          records_from: recordsFrom,
-          max_records: maxRecords,
-        });
-        lastRequestXml = result.requestXml;
-        queryRecords += result.records.length;
+    for (let page = 1; page <= maxPagesPerQuery; page += 1) {
+      await waitForRequestWindow();
+      const result = await fetchContractsPage({
+        status: query.status,
+        category: query.category,
+        purpose: query.purpose,
+        records_from: recordsFrom,
+        max_records: maxRecords,
+        ...(query.end_date_range ? { end_date_range: query.end_date_range } : {}),
+      });
+      lastRequestXml = result.requestXml;
+      compatibilityFallbackUsed ||= result.compatibilityFallbackUsed;
+      queryRecords += result.records.length;
 
-        for (const record of result.records) {
-          const primeVendor = upsertVendor(record, "prime");
-          const contract = upsertContract(record, primeVendor, status);
-          const subVendorName = getCheckbookField(record, "sub_vendor");
-          if (subVendorName && subVendorName !== "-") {
-            const subVendor = upsertVendor(record, "sub");
-            upsertSubcontract(record, contract, primeVendor, subVendor);
-          }
+      for (const record of result.records) {
+        const primeVendor = upsertVendor(record, "prime");
+        const contract = upsertContract(record, primeVendor, query.status, query.category);
+        const subVendorName = getCheckbookField(record, "sub_vendor");
+        if (subVendorName && subVendorName !== "-") {
+          const subVendor = upsertVendor(record, "sub");
+          upsertSubcontract(record, contract, primeVendor, subVendor);
         }
-
-        if (result.records.length < maxRecords) {
-          break;
-        }
-
-        recordsFrom += maxRecords;
-        await delay(250);
       }
 
-      importedQueries.push({ status, category: "expense", purpose, records: queryRecords });
-      importJobs.push({
-        id: stableUuid(`import:${status}:expense:${purpose}`),
-        source: "checkbook_nyc_api",
-        status: "succeeded",
-        request_xml: lastRequestXml,
-        response_record_count: queryRecords,
-        records_from: 1,
-        max_records: maxRecords,
-        fiscal_year: null,
-        status_filter: status,
-        category_filter: "expense",
-        started_at: now,
-        finished_at: now,
-        error_message: null,
-        created_at: now,
-      });
-      console.log(`${status}/${purpose}: ${queryRecords} rows`);
+      if (result.records.length < maxRecords) {
+        break;
+      }
+
+      if (page === maxPagesPerQuery) {
+        truncated = true;
+      }
+
+      recordsFrom += maxRecords;
     }
+
+    importedQueries.push({ ...query, records: queryRecords, truncated });
+    importJobs.push({
+      id: stableUuid(`import:${query.id}`),
+      source: "checkbook_nyc_api",
+      status: "succeeded",
+      request_xml: lastRequestXml,
+      response_record_count: queryRecords,
+      records_from: 1,
+      max_records: maxRecords,
+      fiscal_year: null,
+      status_filter: query.status,
+      category_filter: query.category,
+      started_at: now,
+      finished_at: now,
+      error_message: truncated
+        ? `Offline snapshot query reached the configured ${maxPagesPerQuery}-page cap and may be incomplete.`
+        : compatibilityFallbackUsed
+          ? "Checkbook accepted the documented legacy response-column fallback."
+          : null,
+      created_at: now,
+    });
+    console.log(`${query.status}/${query.label}: ${queryRecords} rows${truncated ? " (page cap reached)" : ""}`);
   }
 
   const contracts = Array.from(contractsByHash.values());
@@ -153,7 +187,7 @@ async function main() {
     .toSorted((left, right) => right.fit_score - left.fit_score);
 
   const contractsById = new Map(contracts.map((contract) => [contract.id, contract]));
-  const packetOpportunities = opportunities.slice(0, 75);
+  const packetOpportunities = selectPacketOpportunities(opportunities, contractsById, 75);
   const outreachPackets: OutreachInsert[] = packetOpportunities.flatMap((opportunity) => {
     const contract = opportunity.contract_id ? contractsById.get(opportunity.contract_id) : null;
     if (!contract) {
@@ -204,11 +238,10 @@ async function main() {
     proposal_packets: proposalPackets,
   };
 
-  await mkdir(join(process.cwd(), "data"), { recursive: true });
-  await writeFile(join(process.cwd(), "data", "checkbook-snapshot.json"), `${JSON.stringify(snapshot, null, 2)}\n`);
+  const artifacts = await writeSnapshotArtifacts(snapshot, join(process.cwd(), "data"));
 
   console.log(
-    `Wrote ${snapshot.contracts.length} contracts, ${snapshot.vendors.length} vendors, ${snapshot.subcontracts.length} subcontracts, ${snapshot.opportunities.length} opportunities.`,
+    `Wrote ${snapshot.contracts.length} contracts, ${snapshot.vendors.length} vendors, ${snapshot.subcontracts.length} subcontracts, ${snapshot.opportunities.length} opportunities (${artifacts.gzipBytes} gzip bytes).`,
   );
 }
 
@@ -216,6 +249,14 @@ function delay(ms: number) {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+async function waitForRequestWindow() {
+  const waitMs = Math.max(0, lastRequestStartedAt + requestDelayMs - Date.now());
+  if (waitMs > 0) {
+    await delay(waitMs);
+  }
+  lastRequestStartedAt = Date.now();
 }
 
 main().catch((error: unknown) => {
@@ -252,7 +293,12 @@ function upsertVendor(record: CheckbookRecord, kind: "prime" | "sub") {
   return vendor;
 }
 
-function upsertContract(record: CheckbookRecord, primeVendor: VendorRow, status: "registered" | "pending") {
+function upsertContract(
+  record: CheckbookRecord,
+  primeVendor: VendorRow,
+  status: "registered" | "pending",
+  category: "expense" | "revenue" | "all",
+) {
   const sourceHash = createContractSourceHash(record);
   const existing = contractsByHash.get(sourceHash);
   if (existing) {
@@ -273,7 +319,7 @@ function upsertContract(record: CheckbookRecord, primeVendor: VendorRow, status:
     expense_category: getCheckbookField(record, "prime_contract_expense_category"),
     award_method: getCheckbookField(record, "prime_contract_award_method"),
     contract_type: getCheckbookField(record, "prime_contract_type"),
-    industry: getCheckbookField(record, "sub_contract_industry"),
+    industry: getCheckbookField(record, "prime_contract_industry"),
     contract_class: getCheckbookField(record, "contract_class"),
     current_amount: parseCheckbookAmount(getCheckbookField(record, "prime_contract_current_amount")),
     original_amount: parseCheckbookAmount(getCheckbookField(record, "prime_contract_original_amount")),
@@ -281,10 +327,10 @@ function upsertContract(record: CheckbookRecord, primeVendor: VendorRow, status:
     start_date: parseCheckbookDate(getCheckbookField(record, "prime_contract_start_date")),
     end_date: parseCheckbookDate(getCheckbookField(record, "prime_contract_end_date")),
     registration_date: parseCheckbookDate(getCheckbookField(record, "mocs_registered")),
-    received_date: null,
-    fiscal_year: null,
+    received_date: parseCheckbookDate(getCheckbookField(record, "received_date")),
+    fiscal_year: getCheckbookField(record, "year"),
     status,
-    category: "expense",
+    category,
     includes_subvendors: parseCheckbookBoolean(getCheckbookField(record, "contract_includes_sub_vendors")),
     raw_record: record.raw as Json,
     source_hash: sourceHash,
@@ -345,4 +391,61 @@ function groupSubcontracts(subcontracts: SubcontractRow[]) {
 function stableUuid(input: string) {
   const hex = createHash("sha256").update(input).digest("hex").slice(0, 32);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+function buildSnapshotQueries(): SnapshotQuery[] {
+  const queries: SnapshotQuery[] = [];
+  const seen = new Set<string>();
+  const rangeId = endDateRange ? `${endDateRange.from ?? "open"}:${endDateRange.to ?? "open"}` : "all";
+  const rangeLabel = endDateRange ? `, ${formatCheckbookEndDateRange(endDateRange)}` : "";
+
+  for (const status of statuses.length > 0 ? statuses : (["registered"] as const)) {
+    for (const purpose of purposeTerms) {
+      addQuery(queries, seen, {
+        id: `checkbook:${status}:${category}:${purpose}:${rangeId}`,
+        label: `Checkbook purpose: ${purpose}${rangeLabel}`,
+        status,
+        category,
+        purpose,
+        ...(endDateRange ? { end_date_range: endDateRange } : {}),
+      });
+    }
+  }
+
+  return queries;
+}
+
+function addQuery(queries: SnapshotQuery[], seen: Set<string>, query: SnapshotQuery) {
+  const key = [
+    query.status,
+    query.category,
+    query.purpose,
+    query.end_date_range?.from ?? "",
+    query.end_date_range?.to ?? "",
+  ].join("|");
+
+  if (seen.has(key)) {
+    return;
+  }
+
+  seen.add(key);
+  queries.push(query);
+}
+
+function normalizeStatus(value: string) {
+  return value === "registered" || value === "pending" ? value : null;
+}
+
+function normalizeCategory(value: string) {
+  return value === "expense" || value === "revenue" || value === "all" ? value : null;
+}
+
+function parsePositiveInt(value: string | undefined, fallback: number) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function parseNonNegativeInt(value: string | undefined, fallback: number) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }
