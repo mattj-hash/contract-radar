@@ -9,6 +9,9 @@ describe("packaged procurement radar", () => {
     const compressed = await readFile(join(process.cwd(), "data", "procurement-radar.json.gz"));
     const dataset = JSON.parse(gunzipSync(compressed).toString("utf8")) as RadarDataset;
     const direct = dataset.opportunities.filter((item) => item.lane === "bid_now");
+    const directDueWithin30Days = direct.filter(
+      (item) => item.status === "open" && item.daysUntilDue != null && item.daysUntilDue >= 0 && item.daysUntilDue <= 30,
+    );
     const market = dataset.opportunities.filter((item) => item.lane === "market_watch");
 
     expect(dataset.opportunities.length).toBeGreaterThan(100);
@@ -21,6 +24,8 @@ describe("packaged procurement radar", () => {
         "N.Y.C. Groceries Operator(s)",
       ]),
     );
+    expect(directDueWithin30Days).toHaveLength(1);
+    expect(directDueWithin30Days[0]?.pin).toBe("X92-3-GC-2026");
     expect(market.some((item) => item.title === "Catering Services" && item.incumbentVendor === "Make it Zesty LLC")).toBe(true);
     expect(dataset.opportunities.some((item) => item.title.includes("MAIL FULFILLMENT"))).toBe(false);
     expect(dataset.opportunities.some((item) => item.title.includes("Co-Digestion and Renewable Natural Gas"))).toBe(false);

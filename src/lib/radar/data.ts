@@ -59,7 +59,14 @@ export async function getRadarSummary(): Promise<RadarSummary> {
     sources: dataset.sources,
     directOpen: opportunities.filter((item) => item.lane === "bid_now" && item.status === "open").length,
     critical: opportunities.filter((item) => item.priority === "critical").length,
-    due30: opportunities.filter((item) => item.daysUntilDue != null && item.daysUntilDue >= 0 && item.daysUntilDue <= 30).length,
+    due30: opportunities.filter(
+      (item) =>
+        item.lane === "bid_now" &&
+        item.status === "open" &&
+        item.daysUntilDue != null &&
+        item.daysUntilDue >= 0 &&
+        item.daysUntilDue <= 30,
+    ).length,
     partnerPaths: opportunities.filter((item) => item.lane === "partner_path").length,
     forecasts: opportunities.filter((item) => item.lane === "capture_ahead").length,
     namedIncumbents: opportunities.filter((item) => Boolean(item.incumbentVendor)).length,

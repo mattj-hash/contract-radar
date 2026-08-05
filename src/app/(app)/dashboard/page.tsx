@@ -70,7 +70,7 @@ export default async function DashboardPage() {
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
         <KpiCard label="Direct bids open" value={formatRadarCount(radar.directOpen)} detail="Explicit food scope" />
         <KpiCard label="Critical actions" value={formatRadarCount(radar.critical)} detail="Deadline-weighted" />
-        <KpiCard label="Due in 30 days" value={formatRadarCount(radar.due30)} detail="All qualified lanes" />
+        <KpiCard label="Due in 30 days" value={formatRadarCount(radar.due30)} detail="Direct food bids" />
         <KpiCard label="Prime partner paths" value={formatRadarCount(radar.partnerPaths)} detail="Shelter and residential" />
         <KpiCard label="Capture forecasts" value={formatRadarCount(radar.forecasts)} detail="Before solicitation" />
         <KpiCard label="Named incumbents" value={formatRadarCount(radar.namedIncumbents)} detail="Official award notices" />
